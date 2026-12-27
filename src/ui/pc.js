@@ -9,7 +9,7 @@ import { startGame, handleMotion, handleControl } from '../game/index.js';
 
 const HINT_PRIVATE = {
   title: 'BeatRift 连接成功',
-  body: '① 点手机顶部「体感: 关」→「体感: 开」并允许动作权限\n② 握持手机，让顶边指向 PC 屏幕，再点「设为正面」\n③ 不开体感也能玩: 直接拖左下摇杆瞄准音符',
+  body: '① 点手机顶部「体感: 关」→「体感: 开」并允许动作权限\n② 握持手机，让顶边指向 PC 屏幕，点手机顶部「校准正面」或手机右侧「设为正面」\n③ 不开体感也能玩: 直接拖左下摇杆瞄准音符',
   style: 'card',
   secret: false,
 };
