@@ -47,7 +47,13 @@ export function initPhone(params) {
     for (const [code] of known) {
       const row = document.createElement('div');
       row.className = 'item';
-      row.innerHTML = `<span>PC 房间 <b>${code}</b></span><span class="dot on"></span>`;
+      const label = document.createElement('span');
+      const b = document.createElement('b');
+      b.textContent = normalizeCode(code) || code; // 公共 MQTT topic 不可信: 过滤 + textContent
+      label.append('PC 房间 ', b);
+      const dot = document.createElement('span');
+      dot.className = 'dot on';
+      row.append(label, dot);
       row.addEventListener('click', () => doJoin(code));
       els.list.appendChild(row);
     }

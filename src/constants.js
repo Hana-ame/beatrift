@@ -80,7 +80,7 @@ export const DIFFICULTY = {
     bombDamage: 2,
   },
 };
-export const DEFAULT_DIFFICULTY = 'normal';
+export const DEFAULT_DIFFICULTY = 'easy';
 
 export const GAME = {
   BPM: 128,
@@ -92,7 +92,7 @@ export const GAME = {
   HIT_WINDOW_Y: 2.4,
   MISS_Y: 4.2,
   LIVES: 4,
-  INVINCIBLE: false,
+  INVINCIBLE: true,
   FEVER_MAX: 100,
   FEVER_DURATION: 8.0,
   FEVER_GAIN_PERFECT: 9,

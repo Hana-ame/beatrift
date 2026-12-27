@@ -131,7 +131,8 @@ export function initPc() {
   }
 
   function onSolo() {
-    startGame({ host, roomCode, diff, song, solo: true, calibrate: false, keepCalib: true });
+    // 单机也走「校准/开始」覆盖层: 可选难度、可切无敌练习, 准备好再点开始
+    startGame({ host, roomCode, diff, song, solo: true, calibrate: true, keepCalib: false });
     showScreen('screen-game');
   }
 

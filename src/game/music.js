@@ -152,8 +152,9 @@ export class Music {
 
     this.started = true;
     this._nextStep = 0;
-    this._nextTime = this.ctx.currentTime + 0.06;
-    this._startCtxTime = this.ctx.currentTime;
+    // 唯一锚点: 音频调度与判定时钟都从 "起播时刻" 推导, 避免音符比音乐早 60ms
+    this._startCtxTime = this.ctx.currentTime + 0.06;
+    this._nextTime = this._startCtxTime;
 
     // 有真实音频(外链下载)就播放它, 否则走合成模式
     if (this.songBuffer) {
@@ -315,7 +316,14 @@ export class Music {
 
   _tick() {
     if (!this.started || !this.ctx) return;
-    while (this._nextTime < this.ctx.currentTime + LOOKAHEAD) {
+    const now = this.ctx.currentTime;
+    // 后台积压自愈: 落后超过容差就把时钟快进到现在并丢弃中间 step, 避免把整段历史一次性排到过去时刻(爆音)
+    if (now - this._nextTime > 0.5) {
+      this._nextStep = Math.ceil((now - this._startCtxTime) * 4 * this.bpm / 60);
+      this._nextTime = now;
+      return;
+    }
+    while (this._nextTime < now + LOOKAHEAD) {
       this._scheduleStep(this._nextStep, this._nextTime);
       const wasBarStart = this._nextStep % STEPS_PER_BAR === 0;
       this._onStep?.({ step: this._nextStep, time: this._nextTime, patternStep: this._nextStep % PATTERN_LEN });

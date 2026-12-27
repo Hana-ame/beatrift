@@ -54,7 +54,6 @@ export function handleMotion(frame) {
   const d = applyCalib();
   ctx.game.setSwordDir(d, frame.omega);
   lastDir = d;
-  ctx.dirTimerTicks = (ctx.dirTimerTicks || 0) + 1;
   if (frame.hit > 0) ctx.game.onSwing(frame.omega || frame.hit);
 }
 
@@ -156,6 +155,15 @@ export async function startGame({
   if (calibSongEl) {
     calibSongEl.textContent = `曲目: ${songName} (${songBpm} BPM · ${chart?.notes?.length || 0} 音符)`;
   }
+  const calibHintEl = document.querySelector('#calib-hint');
+  const calibTitleEl = document.querySelector('#calib-overlay .section-title');
+  if (solo) {
+    if (calibHintEl) calibHintEl.textContent = '单机模式: 移动鼠标/拖动手指瞄准音符即可, 无需校准; 选好难度与模式后点击开始。';
+    if (calibTitleEl) calibTitleEl.textContent = '准备开始';
+  } else {
+    if (calibHintEl) calibHintEl.textContent = '像握光剑般手持手机, 手机顶边指向屏幕; 光剑应指向屏幕内部(或直接移动鼠标体验)。';
+    if (calibTitleEl) calibTitleEl.textContent = '校准光剑';
+  }
   const hudSongEl = document.querySelector('#hud-song');
   if (hudSongEl) {
     hudSongEl.textContent = `${songName} · ${DIFFICULTY[calibDiff]?.label || '普通'}`;
@@ -206,8 +214,8 @@ export async function startGame({
   const dirTimer = setInterval(() => {
     if (!dirEl) return;
     const g = ctx?.game;
-    const d = ctx?.dirTimerTicks || 0;
-    if (ctx) ctx.dirTimerTicks = 0;
+    const d = ctx?.frameTicks || 0; // 真实渲染帧率(rAF 循环计数)
+    if (ctx) ctx.frameTicks = 0;
     const s = g ? g.swordDir : lastDir;
     dirEl.textContent = `dir(${s.x.toFixed(2)},${s.y.toFixed(2)},${s.z.toFixed(2)}) · ${d} 帧/s`;
   }, 1000);
@@ -342,7 +350,6 @@ export async function startGame({
     const dir = { x: dx / len, y: dy / len, z: dz / len };
     ctx.game.setSwordDir(dir, 3.5);
     lastDir = dir;
-    ctx.dirTimerTicks = (ctx.dirTimerTicks || 0) + 1;
   };
   const onPointerDown = (e) => {
     if (!ctx?.game || ctx.game.calibrating || ctx.game.ended) return;
@@ -382,6 +389,7 @@ export async function startGame({
     if (!ctx) return;
     ctx.raf = requestAnimationFrame(loop);
     const dt = Math.min(clock.getDelta(), 0.05);
+    ctx.frameTicks = (ctx.frameTicks || 0) + 1;
     physics.update(dt, app.scene);
     fx.update(dt);
     game.update(dt);

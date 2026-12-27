@@ -93,6 +93,7 @@ export class Game {
     this.totalChartNotes = 0;
     this.lastNoteStep = 0;
     this.travelSteps = this._calcTravelSteps();
+    this._dropLater = [];
 
     this.swordDir = { x: 0, y: 0, z: 1 };
     this.swordVisible = false;
@@ -204,8 +205,10 @@ export class Game {
     while (this.spawnCursor < this.chart.length) {
       const n = this.chart[this.spawnCursor];
       if (n.step - this.travelSteps > step) break;
-      this._spawnNote(n, step);
       this.spawnCursor += 1;
+      // 积压跳帧(切后台/长时间卡顿)后, 已经错过判定窗口的音符不再补生成, 避免凭空 MISS
+      if (step - n.step > this.missSteps) continue;
+      this._spawnNote(n, step);
     }
 
     for (const n of this.notes) {
@@ -229,6 +232,12 @@ export class Game {
         ring.material.opacity = rp < 0.4 ? rp * 1.1 : rp <= 1.05 ? 0.78 : 0.25;
       }
 
+      const overdue = step - n.targetStep;
+      if (overdue > 16) {
+        // 后台积压保护: 落后超过一小节(16 step)的音符静默丢弃, 不计 MISS / 不断连击
+        this._dropLater.push(n);
+        continue;
+      }
       if (n.type === 'bomb') {
         if (p > 1 + 2.2 / this.travelSteps) this._bombPassLater.push(n);
       } else if (p > 1 + this.missSteps / this.travelSteps) {
@@ -236,10 +245,16 @@ export class Game {
       }
     }
 
+    for (const n of this._dropLater) this._drop(n);
+    this._dropLater.length = 0;
+
     for (const n of this._bombPassLater) this._passBomb(n);
     this._bombPassLater.length = 0;
 
-    for (const n of this._missLater) this._miss(n);
+    for (const n of this._missLater) {
+      if (this.ended) break; // 同帧多个 MISS 时, 结算后不再继续扣命/改计数
+      this._miss(n);
+    }
     this._missLater.length = 0;
 
     this._updateSword(dt);
@@ -297,6 +312,7 @@ export class Game {
     // 拷贝当前音符列表以支持单帧一剑双斩而不受 splice 影响
     const candidates = [...this.notes];
     for (const n of candidates) {
+      if (this.ended) break; // 误触炸弹耗尽生命后不再结算后续音符
       if (n.dead) continue;
       const stepDiff = step - n.targetStep;
       const absStep = Math.abs(stepDiff);
@@ -524,6 +540,15 @@ export class Game {
     const idx = this.notes.indexOf(n);
     if (idx >= 0) this.notes.splice(idx, 1);
     this._syncHud();
+  }
+
+  // 后台切回 / 大幅卡顿后的静默清理: 音符已越过判定区很久, 不计 MISS 不计分
+  _drop(n) {
+    if (n.dead) return;
+    n.dead = true;
+    this.scene.notePool.release(n.mesh);
+    const idx = this.notes.indexOf(n);
+    if (idx >= 0) this.notes.splice(idx, 1);
   }
 
   _miss(n) {

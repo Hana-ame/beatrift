@@ -1,5 +1,7 @@
 # 代码审计与修复计划
 
+> **说明（2026-12-27）**：本文档审计的是 2026-08-29 的另一份快照，其中提到的 `editor/`、`gamepad/`、`pad/`、`music/`、`scripts/` 等目录/文件不在当前 main 快照中；当前代码的现状与修复情况以代码为准。本次已补回的项：见下方 #2（后台积压）、#3（60ms 锚点）、#4（MQTT innerHTML XSS）。
+
 审计日期: 2026-08-29
 范围: `src/` `lib/` `music/` `editor/` `gamepad/` `pad/` `test/` `ahrs/` + 依赖包 `@hana/link` `@hana/motion`
 方法: 逐文件走读 → 扫描危险模式(innerHTML/eval/定时器/监听器/分配点/spread) → 对可疑点写独立脚本**实际执行验证**

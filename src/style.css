@@ -264,11 +264,12 @@ html, body {
   transition: width 0.12s linear;
 }
 .hud-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+  column-gap: 10px;
 }
-.hud-left { display: flex; flex-direction: column; gap: 6px; }
+.hud-left { display: flex; flex-direction: column; gap: 6px; justify-self: start; }
 .hud-score {
   font-size: 30px;
   font-weight: 800;
@@ -317,6 +318,14 @@ html, body {
   box-shadow: 0 0 10px var(--accent-3);
 }
 
+.hud-center {
+  justify-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
 .hud-combo {
   font-size: 28px;
   font-weight: 800;
@@ -330,11 +339,17 @@ html, body {
   flex-direction: column;
   align-items: flex-end;
   gap: 4px;
-  margin-right: 190px;
+  justify-self: end;
+  margin-right: 230px; /* 给右上角 重校正面/音效/退出 按钮留位(按钮区约 228px + 8px 间距) */
 }
 .hud-lives { font-size: 20px; letter-spacing: 3px; color: var(--bad); text-shadow: 0 0 8px var(--bad); }
 .hud-song { font-size: 12px; color: var(--dim); }
-.hud-acc { position: fixed; top: 52px; left: 50%; transform: translateX(-50%); color: var(--dim); font-size: 13px; }
+.hud-acc { color: var(--dim); font-size: 13px; white-space: nowrap; }
+
+/* 窄屏(如 811px 视口)右上按钮会压到生命/曲名: 把右侧信息移到按钮下方 */
+@media (max-width: 1100px) {
+  .hud-right-group { margin-right: 0; margin-top: 40px; }
+}
 
 .hud-actions {
   position: fixed;
@@ -344,6 +359,10 @@ html, body {
   gap: 6px;
   z-index: 25;
   pointer-events: auto;
+}
+/* 极窄窗口: 右上按钮移到右下角, 避免压住居中的连击/命中率 */
+@media (max-width: 700px) {
+  .hud-actions { top: auto; bottom: 10px; }
 }
 .hud-btn, .hud-exit {
   margin: 0;
@@ -375,8 +394,8 @@ html, body {
 
 .pc-dir {
   position: fixed;
-  right: 14px;
-  top: 52px;
+  left: 14px;
+  bottom: 10px;
   z-index: 21;
   padding: 5px 9px;
   font-size: 12px;
