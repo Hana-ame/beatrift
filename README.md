@@ -2,7 +2,7 @@
 
 一个 **3D 体感节奏游戏** —— 用手机当作光剑控制器，挥舞它击打飞来的音符方块。
 
-PC 端运行游戏画面，手机端通过 IMU 传感器捕捉姿态并通过 WebRTC 实时同步。无需任何实体手柄，一部手机就是一把光剑。
+PC 端运行游戏画面；手机端使用 [PartyPad](https://hana-ame.github.io/partypad/)（同一作者的手机派对手柄应用）采集 IMU 姿态并通过 WebRTC 实时同步。无需任何实体手柄，一部手机就是一把光剑；不开体感也能用 PartyPad 左下摇杆或鼠标/触控瞄准。
 
 ![BeatRift 游戏画面](docs/gameplay.png)
 
@@ -24,19 +24,22 @@ PC 端运行游戏画面，手机端通过 IMU 传感器捕捉姿态并通过 We
 - **外链歌曲**：支持加载外部 MP3 文件（CORS），自动回退合成器
 - **实时时钟**：`currentStep` / `currentBeat` 精确到 16 分音符，游戏判定与音乐完美对齐
 
-### 📱 手机控制器
+### 📱 手机控制器（PartyPad 适配）
 
-- **姿态解算**：基于 W3C Device Orientation + Device Motion 规范；优先用 deviceorientation 绝对姿态四元数，缺失时回退 Mahony 互补滤波（陀螺仪积分 + 加速度计重力修正）
-- **校准流程**：像握光剑一样手持手机，顶边指向屏幕，一键设为基准方向
-- **轴翻转修正**：反转 X/Y/Z 轴，无需重新校准即可适配不同握法
-- **震动反馈**：命中时手机端振动
+- **PartyPad 手机手柄**：手机端使用 PartyPad 应用扫码加入；PC 端内联 PartyPad Host SDK（`src/partypad/`，vendor 自 Hana-ame/partypad@b2a423f）作为房间主机，房间 ID 为 `partypad-<6 位无歧义码>`
+- **专用布局**：连接后自动下发 BeatRift 布局 —— 左下「瞄准」摇杆 +「设为正面」「开始 / 重开」大按钮，并弹出操作提示卡片
+- **体感光剑**：点手机顶部「体感: 关」开启体感（并允许动作权限）；PartyPad 上传相对四元数，PC 端取手机顶边方向映射为光剑方向，「设为正面」重新锚定，支持轴翻转修正
+- **摇杆回退**：未开体感（或 500ms 内没有体感帧）时，左下摇杆等价于屏幕上的鼠标/触控指针
+- **反馈**：命中 / 开始 / 结束震动；曲目结束向手机推送结算卡片（得分 / 命中率 / 最高连击）
+- **心跳看门狗**：手机 1.5s PING；8s 无消息判定掉线，支持刷新重连与新标签页自动接管操控权
+- 旧版 `#/mobile` 手机页与 MQTT 房间发现已退役：访问 `#/mobile` 会自动跳转到 PartyPad 应用（保留 `?room=` 直达）
 
 ### 📡 网络连接
 
-- **MQTT 房间发现**：通过公共 MQTT broker 广播房间码，手机自动发现可用的 PC 房间
-- **PeerJS WebRTC**：P2P 直连传输姿态数据，低延迟（通常 <50ms）
-- **QR 码分享**：PC 端生成二维码，手机一扫即连
-- **房间码**：5 位唯一码（排除易混字符），也支持手动输入
+- **PartyPad 房间协议（PeerJS WebRTC）**：P2P 直连，可靠控制通道（layout / action / 私信 / 心跳）+ 不可靠 `partypad-fast` 通道传 60Hz 输入/体感帧，低延迟（通常 <50ms）
+- **QR 码分享**：PC 端二维码指向 `https://hana-ame.github.io/partypad/#/pad?room=<6 位房间码>`，手机扫码直达并自动连接
+- **房间码**：6 位唯一码（排除易混字符），也可在 PartyPad 手动输入
+- **内联 SDK 补丁**：`src/partypad/README.md` 记录了两处 `[BeatRift vendor patch]`（手机「校准正面」事件同步、PeerJS 额外 DataChannel 不覆盖主连接）
 
 ## 技术栈
 
@@ -45,8 +48,8 @@ PC 端运行游戏画面，手机端通过 IMU 传感器捕捉姿态并通过 We
 | 3D 渲染 | Three.js (WebGL) |
 | 物理引擎 | cannon-es |
 | 音频 | Web Audio API |
-| 网络 | PeerJS (WebRTC), MQTT |
-| 传感器 | W3C Device Orientation/Motion, Mahony 互补滤波 |
+| 网络 | PeerJS (WebRTC)，内联 PartyPad Host SDK |
+| 传感器 | PartyPad IMU（Device Orientation/Motion 四元数）→ 光剑方向映射 |
 | 构建 | Vite |
 | 测试 | Playwright (E2E) |
 | 二维码 | qrcode |
@@ -72,10 +75,10 @@ npm run dev
 
 ### 游戏流程
 
-1. **PC 端**：打开网页 → 点击「我是 PC 显示器」→ 自动生成房间码和二维码
-2. **手机端**：打开同一网页（手机浏览器）→ 点击「我是手机控制器」→ 扫码或输入房间码
-3. **校准**：连接后 PC 进入校准页；像握光剑一样手持手机、顶边指向 PC 屏幕中心 → 点「设为正面」（手机端也可点「设为正面 (校准)」）
-4. **开始**：在校准页选好难度（简单/普通/困难/大师）与模式（默认无敌练习，可切闯关挑战）→ 点击「光剑 OK · 开始游戏」
+1. **PC 端**：打开网页 → 点击「我是 PC 显示器」→ 自动创建 PartyPad 房间（6 位房间码 + 二维码，指向 PartyPad 应用）
+2. **手机端**：打开 PartyPad 应用（可点首页「我是手机手柄 (PartyPad)」，或直接用手机相机/PartyPad 扫 PC 二维码，或手输 6 位码）→ 自动连接
+3. **校准**：连接后 PC 自动进入「校准光剑」页，手机自动切到 BeatRift 布局并弹出操作提示 → 点手机顶部「体感: 关」开启体感（允许动作权限）→ 像握光剑般手持手机、顶边指向 PC 屏幕 → 点手机「设为正面」或 PC「设为正面」；不想开体感也可直接拖手机左下摇杆瞄准
+4. **开始**：选好难度（简单/普通/困难/大师）与模式（默认无敌练习，可切闯关挑战）→ 点手机「开始 / 重开」或 PC「光剑 OK · 开始游戏」；结束后手机收到结算卡片，点「开始 / 重开」可立刻再来一局
 5. **单机**：没有手机时点「单机鼠标/触控畅玩 (免手机)」，在弹出的覆盖层选好难度/模式后点开始，移动鼠标/拖动手指瞄准音符即可
 
 ### 构建生产版本
@@ -96,7 +99,7 @@ npm run test:e2e
 
 | 路径 | 说明 |
 |------|------|
-| `/` | 主游戏（PC + 手机 + 单机鼠标模式） |
+| `/` | 主游戏（PC + PartyPad 手机手柄 + 单机鼠标模式） |
 | `/sword/` | 光剑调试（纯视觉） |
 | `/ahrs/` | AHRS 姿态测试台 |
 | `/test/` | 姿态/连接测试台 |
@@ -139,9 +142,9 @@ beatrift/
 │   │   ├── fx.js           # 粒子特效
 │   │   ├── physics.js      # cannon-es 碎裂物理
 │   │   └── index.js        # 游戏主控、校准、主循环
-│   ├── motion/             # 手机传感器与姿态读取
-│   ├── net/                # PeerJS 连接 / MQTT 房间发现 / 协议
-│   ├── ui/                 # 路由与屏幕、PC 房间、手机遥控
+│   ├── partypad/           # 内联 PartyPad Host SDK（vendor: core/ sdk/ layouts/）+ BeatRift 专用布局 beatriftLayout.js
+│   ├── net/                # protocol.js（游戏内核控制消息类型 P）
+│   ├── ui/                 # 路由与屏幕、PC 房间（PartyPad 主机适配、motion/摇杆/action 映射）
 │   ├── constants.js        # 全局常量（难度、判定参数）
 │   ├── version.js          # 版本信息（构建时自动生成，不入库）
 │   └── main.js             # 入口

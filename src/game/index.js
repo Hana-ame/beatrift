@@ -161,7 +161,7 @@ export async function startGame({
     if (calibHintEl) calibHintEl.textContent = '单机模式: 移动鼠标/拖动手指瞄准音符即可, 无需校准; 选好难度与模式后点击开始。';
     if (calibTitleEl) calibTitleEl.textContent = '准备开始';
   } else {
-    if (calibHintEl) calibHintEl.textContent = '像握光剑般手持手机, 手机顶边指向屏幕; 光剑应指向屏幕内部(或直接移动鼠标体验)。';
+    if (calibHintEl) calibHintEl.textContent = 'PartyPad 已连接: 点手机顶部「体感: 关」→「体感: 开」并允许动作权限; 握持手机让顶边指向屏幕, 再点「设为正面」(不开体感也可用手机左下摇杆瞄准)。';
     if (calibTitleEl) calibTitleEl.textContent = '校准光剑';
   }
   const hudSongEl = document.querySelector('#hud-song');

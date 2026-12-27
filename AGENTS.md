@@ -1,6 +1,6 @@
 # beatrift (my-node-app)
 
-体感光剑节奏击打游戏。vite 前端 + PeerJS(移动端当手柄) + Three.js 3D 场景。HTML 页面有 `/sword/` 调试页。
+体感光剑节奏击打游戏。vite 前端 + PartyPad 手机手柄（内联 PartyPad Host SDK，PeerJS）+ Three.js 3D 场景。HTML 页面有 `/sword/` 调试页。
 
 ## 环境与启动
 - 项目名 `beatrift`（package.json）。远程 git@github.com:Hana-ame/beatrift.git，分支 `main`（曾用 proj/webrtc，已改名）。
@@ -12,11 +12,11 @@
 ## 架构与坐标系
 - 世界 z-up；INTO=(0,-1,0)；SWORD_PIVOT=(0,0.5,1.4)；NOTE_PLANE_Y=-4.4、NOTE_SPAWN_Y=-56；SWORD_LEN=5.6、SWORD_OFFSET=0.7。
 - `/sword/` 调试页保持不动（commit 22988c0 之后用户明确"不要还原"）；游戏与它同用 INTO=(0,-1,0)。
-- 主文件: `src/game/index.js`、`src/game/gameplay.js`、`src/game/music.js`、`src/game/physics.js`、`src/motion/sensor.js`、`src/net/*`、`src/ui/pc.js`、`src/ui/mobile.js`、`lib/attitude.js`。
+- 主文件: `src/game/index.js`、`src/game/gameplay.js`、`src/game/music.js`、`src/game/physics.js`、`src/ui/pc.js`、`src/partypad/*`、`src/net/protocol.js`、`lib/attitude.js`。
 
 ## 关键设计约定
 - 校准: PC 端 calibState{mapQ,ref,flips{x/y/z},top}，`mapQ=shortestArc(ref,INTO)`，每帧 `dir=qRotate(mapQ,top)` 乘 flips；#calib-overlay 有反转 x/y/z、设为正面、开始。
-- 手机端只流原始 `top=qRotate(q,{x:0,y:1,z:0})`+omega；encodeMotion f[0..2]=top、f[3]=omega、f[4]=hit?omega:0。
+- 手机端链路（PartyPad 适配后）: PartyPad `motion` 帧 `q` 是相对参考系的设备四元数，`src/ui/pc.js` 里取手机顶边方向 `dir=qRotate(qNormalize(q),{x:0,y:1,z:0})` 连同 `omega/hit` 喂给 `handleMotion(frame)`；PC 端校准逻辑不变（calibState/mapQ 仍只在 PC 端）。旧 `src/motion/*` 与自带手机页已删。
 - 命中=**纯接触**（与速度无关）: 剑刃线段(枢轴→剑尖)到音符中心距离 ≤ HIT_RADIUS(1.2)；时机窗口 |step−target|≤4.5 step。
 - 碎裂: SHARD_COUNT=2，OctahedronGeometry 非均匀缩放（音符碎片，不是方块），**无地面/墙交互**，只受重力+沿剑刃切向散开、淡出删除；splitNote(pos,color,cutDir,scene)。
 - 漂移修复: sensor.js 加 deviceorientation 监听 → `_deviceQ=quatFromDeviceEuler(a,b,g)`，有则用绝对姿态，否则回退 Mahony。
@@ -29,8 +29,21 @@
 - 全景按钮已整套删除（#debugcam-toggle/#debugcam-badge/C 键）。
 - 谱面: `public/charts/default.json`(简单示例)、song1.json(74 音, 含 3 炸弹)、song2.json(93 音)、song3.json(41 音)。
 
+## PartyPad 适配（2026-12-27）
+- PC 端房间主机改用内联 PartyPad Host SDK：`src/partypad/` vendor 自 `Hana-ame/partypad@b2a423f`（`core/{constants,codec,transport,kcp}.js`、`sdk/PartyHost.js`、`layouts/presets.js`），不构建/不发布 PartiPad，只作为主机端库；vite 混淆排除 `partypad/`。**两处 `[BeatRift vendor patch]` 必须保留**（升级 PartiPad 源码重拷时补回，详见 `src/partypad/README.md`）：
+  1. `sdk/PartyHost.js` `onControl`：`MSG.CALIBRATE` → `_emit('calibrate', boundPlayerId)`（手机点「校准正面」重置 IMU 参考系后 PC 同步重锚）。
+  2. `core/transport.js` `_setupFastDataChannel`（非发起方）：包 `pc.ondatachannel` 忽略 `label !== conn.label` 的通道；否则 PeerJS 1.5.5 会把手机后建的 `partypad-fast` 通道当成主连接重新初始化，导致 `conn.dataChannel` 被顶掉、host→手机所有控制消息（layout/私信/PONG）丢失。
+- 房间/二维码：房间码是 PartiPad 6 位码（`partypad-<code>`）；二维码 URL = `buildPartyPadJoinUrl(code)` → `https://hana-ame.github.io/partypad/#/pad?room=<CODE>`（`src/partypad/beatriftLayout.js`，空/非法码回退 PartiPad 首页）。首页「我是手机手柄 (PartyPad)」与旧 `#/mobile?room=` 路由均跳到 PartiPad 应用。
+- 加入流程：`bindHostEvents` 里 `playerJoin/playerReconnect → activatePlayer`：下发布局（`setPlayerLayout(pid, BEATRIFT_PP_LAYOUT)`：左下摇杆「瞄准」+ action 按钮 `beatrift_calib`「设为正面」/`beatrift_start`「开始 / 重开」）+ 操作提示私信卡片 + 震动；因 PartyPad 手机端 ControllerUI 绑定晚于 WELCOME，会漏掉首包，`givePhoneSetup` 在 0.5s（layout+私信）/1.6s（layout）补发。随后若不在游戏页则 `startGame({host: hostAdapter, roomCode, diff, song, calibrate:true})` + `showScreen('screen-game')`。
+- 输入映射（pc.js）：`motion` → `handleMotion({dir: qRotate(qNormalize(q),{0,1,0}), omega, hit})`；未开体感（500ms 内无 motion 帧）时 `input(lx,ly)` 向 `#game-canvas` 派发 `PointerEvent('pointermove')` 走鼠标瞄准（`ly` 向下为正 → clientY=(ly*0.5+0.5)*h）；`action` beatrift_calib → `P.RECALIB`，beatrift_start → `P.START`；`calibrate` 事件 → `P.RECALIB`。
+- 下行映射：游戏内核照旧 `host?.sendControl(P.*)`，`hostAdapter.sendControl` 翻译：`P.VIBRATE`→`vibrate(pattern)`、`P.START`→`clearPrivateMessages`+短震、`P.END`→结算私信卡片（得分/命中率/最高连击）、`P.STATE` 忽略。`startGame` 的 host 参数现在传 pc.js 的 `hostAdapter`（单机传 null）。
+- 掉线处理：PartyHost 依赖 WebRTC close，但手机直接关标签页时 close 可能长时间不触发 → pc.js 每 2s 看门狗，`lastSeen > 8000ms`（PartyPad 手机 1.5s PING + 60Hz input/motion）判掉线：有其它在线手柄自动 `activatePlayer` 接管，否则提示「手机已断开，等待重新扫码连接…」。
+- 已删除：旧 `src/ui/mobile.js`、`src/motion/*`、`src/net/{discovery,connection,joinUrl}.js`、`#screen-mobile/#screen-remote` DOM、`constants.js` 的 MQTT/PEER_PREFIX/SENSOR（`src/net/protocol.js` 只留 `P` 常量）。**注意** `/test/ /ahrs/ /sword/` 子调试页仍用旧 5 位码 + 自带 test/net.js（MQTT），所以 `src/constants.js` 的 `ROOM_CODE_ALPHABET/ROOM_CODE_LEN/genRoomCode/normalizeCode` 与 package.json 的 `mqtt` 依赖、vite manualChunks `net` 仍需保留。
+- 测试钩子：dev 下 `window.__beatriftPcDebug = { getHost(), getActive() }`（`import.meta.env.DEV` 守卫，生产没有）；`__beatriftDebug`（game/index.js）仍用于测试校准/对局。
+
 ## 文档
-- `docs/MATCHING-FLOW.md` 剑方向匹配、`docs/PEERJS-CONNECTION.md` 连接流程、`docs/CHART-GUIDE.md` 谱面指南。
+- `docs/MATCHING-FLOW.md` 剑方向匹配、`docs/CHART-GUIDE.md` 谱面指南、`src/partypad/README.md` PartyPad SDK 来源与补丁。
+- `docs/PEERJS-CONNECTION.md` / `docs/PROTOCOL.md` / `docs/README.md` 是旧版自带手机页+MQTT 时代的历史文档，已在文件顶部标注过时（仅存档参考）。
 - `docs/AUDIT.md` 是 2026-08-29 对另一份快照的审计（其中 editor/、scripts/、gamepad/、pad/、music/ 等文件不在当前 main 快照中），仅作参考。
 
 ## 部署

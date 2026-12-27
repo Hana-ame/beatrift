@@ -1,11 +1,18 @@
 import { showScreen, navigate, $ } from './screens.js';
-import { GAME, DIFFICULTY, DEFAULT_DIFFICULTY, genRoomCode } from '../constants.js';
-import * as discovery from '../net/discovery.js';
-import { createHost } from '../net/connection.js';
+import { GAME, DIFFICULTY, DEFAULT_DIFFICULTY } from '../constants.js';
 import { P } from '../net/protocol.js';
-import { buildJoinUrl } from '../net/joinUrl.js';
 import QRCode from 'qrcode';
+import { PartyHost } from '../partypad/sdk/PartyHost.js';
+import { BEATRIFT_PP_LAYOUT, buildPartyPadJoinUrl } from '../partypad/beatriftLayout.js';
+import { qNormalize, qRotate } from '../../lib/attitude.js';
 import { startGame, handleMotion, handleControl } from '../game/index.js';
+
+const HINT_PRIVATE = {
+  title: 'BeatRift 连接成功',
+  body: '① 点手机顶部「体感: 关」→「体感: 开」并允许动作权限\n② 握持手机，让顶边指向 PC 屏幕，再点「设为正面」\n③ 不开体感也能玩: 直接拖左下摇杆瞄准音符',
+  style: 'card',
+  secret: false,
+};
 
 export function initPc() {
   const ac = new AbortController();
@@ -20,10 +27,12 @@ export function initPc() {
     devices: $('#pc-devices'),
     newcode: $('#pc-newcode'),
   };
-  let roomCode = genRoomCode();
-  let host = null;
-  let cleanupAnnounce = null;
+  let ppHost = null;          // PartyHost 实例（PartyPad 房间主机）
+  let roomCode = '';
+  let hostEpoch = 0;          // 防止并发 makeHost 时旧实例回写
+  let activePlayerId = null;  // 当前操控光剑的 PartyPad 玩家 id
   let connected = false;
+  let lastMotionTs = 0;       // 最近一次 IMU 体感帧时间（用于判断摇杆回退是否生效）
   let diff = DEFAULT_DIFFICULTY;
   let song = 'pulse';
 
@@ -50,99 +59,277 @@ export function initPc() {
     els.status.classList.toggle('ok', !!ok);
   };
 
-  async function announce() {
-    setStatus('正在启动发现服务…');
-    await discovery.connect();
-    cleanupAnnounce?.();
-    if (!host) return;
-    cleanupAnnounce = discovery.pcAnnounce(roomCode, host.id);
-    setStatus('房间已广播, 等待手机连接…', true);
-  }
-
   function refreshCodeUI() {
-    if (els.code) els.code.textContent = roomCode;
-    if (els.qr) {
-      QRCode.toCanvas(els.qr, buildJoinUrl(roomCode), { width: 256, margin: 1 })
+    if (els.code) els.code.textContent = roomCode || '------';
+    if (els.qr && roomCode) {
+      QRCode.toCanvas(els.qr, buildPartyPadJoinUrl(roomCode), { width: 256, margin: 1 })
         .catch((e) => console.error('qr failed', e));
     }
   }
 
-  async function makeHost(attempt = 0) {
-    if (host) { try { host.close(); } catch { /* noop */ } }
-    setStatus(attempt > 0 ? `正在重连信令服务器 (${attempt}/3)…` : '正在生成房间…');
-    try {
-      host = await createHost(roomCode, handlers());
-      els.devices?.classList.remove('hidden');
-      if (els.devices) els.devices.innerHTML = '<div class="devices-title">正在等待设备…</div>';
-      await announce();
-    } catch (e) {
-      if (e?.type === 'unavailable-id') {
-        roomCode = genRoomCode();
-        refreshCodeUI();
-        await makeHost(0);
-        return;
-      }
-      if (attempt < 3) {
-        setTimeout(() => makeHost(attempt + 1), 800);
-        return;
-      }
-      console.error(e);
-      setStatus('信令服务器连不上, 可点「换一个」重试或直接「单机鼠标畅玩」', false);
+  // 设备列表全部用 createElement + textContent 渲染（手机端昵称属于外部输入, 不拼 innerHTML）
+  function renderDevices() {
+    if (!els.devices) return;
+    els.devices.classList.remove('hidden');
+    els.devices.textContent = '';
+    const allPlayers = ppHost ? ppHost.getPlayers() : [];
+    // 隐藏已断开的旧手柄记录（保留 PartyHost 记录用于同一标签页刷新后的槽位恢复）
+    const players = allPlayers.filter((p) => p.connected || p.id === activePlayerId);
+    const title = document.createElement('div');
+    title.className = 'devices-title';
+    title.textContent = players.length
+      ? `PartyPad 设备 (${players.filter((p) => p.connected).length}/${players.length} 在线)`
+      : '正在等待 PartyPad 设备…';
+    els.devices.appendChild(title);
+    for (const p of players) {
+      const row = document.createElement('div');
+      row.className = 'device-item';
+      const label = document.createElement('span');
+      const rawName = String(p.name || `玩家 ${(p.slot ?? 0) + 1}`).slice(0, 24);
+      const tag = p.id === activePlayerId ? (p.connected ? ' · 操控中' : ' · 操控中(已断开)') : (p.connected ? '' : ' · 已断开');
+      label.textContent = `${rawName} · 槽位 ${(p.slot ?? 0) + 1}${tag}`;
+      const dot = document.createElement('span');
+      dot.className = `dot${p.connected ? ' on' : ''}`;
+      row.append(label, dot);
+      els.devices.appendChild(row);
     }
   }
 
-  function handlers() {
-    return {
-      onOpen() {
-        connected = true;
-        if (els.devices) {
-          els.devices.innerHTML = `<div class="device-item"><span>手机已连接</span><span class="dot on"></span></div>`;
-        }
-        if (els.start) els.start.disabled = false;
-        setStatus('已连接, 校准光剑中…', true);
-        startGame({ host, roomCode, diff, song, calibrate: true });
-        showScreen('screen-game');
-      },
-      onControl(msg) {
-        if (msg?.t === P.PING) host?.sendControl({ t: P.PONG, ts: msg.ts });
-        if (msg?.t === P.READY && msg.diff && DIFFICULTY[msg.diff]) {
-          setRoomDiff(msg.diff);
-        }
-        handleControl(msg);
-      },
-      onMotion(frame) {
-        handleMotion(frame);
-      },
-      onClose() {
-        connected = false;
-        if (els.start) els.start.disabled = true;
-        if (els.devices) els.devices.innerHTML = '<div class="devices-title">手机已断开, 等待重连…</div>';
-        setStatus('手机已断开', false);
-      },
-      onError(e) { console.error('[pc] conn error', e); },
-    };
+  function isActiveConnected() {
+    if (!ppHost || !activePlayerId) return false;
+    return ppHost.getPlayers().some((p) => p.id === activePlayerId && p.connected);
+  }
+
+  // 传给游戏内核的「手机通道」适配器: 把 BeatRift 的 P.* 控制消息翻译成 PartyPad 的震动 / 私信卡片
+  const hostAdapter = {
+    sendControl(msg) {
+      const pp = ppHost;
+      const pid = activePlayerId;
+      if (!msg || !pp || !pid) return;
+      if (msg.t === P.VIBRATE) {
+        const s = Math.min(Math.max(Number(msg.strength) || 0.6, 0.1), 1.5);
+        pp.vibrate(pid, [Math.round(12 + s * 55)]);
+      } else if (msg.t === P.START) {
+        pp.clearPrivateMessages(pid);
+        pp.vibrate(pid, [45]);
+      } else if (msg.t === P.END) {
+        pp.vibrate(pid, [90, 50, 130]);
+        const score = msg.score ?? 0;
+        const acc = msg.acc ?? 0;
+        const combo = msg.maxCombo ?? 0;
+        const title = msg.cleared ? `🎉 曲目完成 · ${msg.rank || 'S'}` : '对局结束';
+        pp.sendPrivateMessage(pid, {
+          title,
+          body: `得分 ${score} · 命中率 ${acc}%\n最高连击 ${combo}`,
+          style: 'card',
+          secret: false,
+        });
+      }
+      // P.STATE 等高频状态 PartyPad 手柄没有对应面板，直接忽略（PartyPad 顶部自带 RTT ping）
+    },
+  };
+
+  function onControlMsg(msg) {
+    if (!msg) return;
+    if (msg.t === P.READY && msg.diff && DIFFICULTY[msg.diff]) setRoomDiff(msg.diff);
+    handleControl(msg);
+  }
+
+  function givePhoneSetup(pid) {
+    if (!ppHost) return;
+    const pp = ppHost;
+    pp.setPlayerLayout(pid, BEATRIFT_PP_LAYOUT);
+    pp.sendPrivateMessage(pid, HINT_PRIVATE);
+    pp.vibrate(pid, [35]);
+    // PartyPad 手机端在 WELCOME 到达的瞬间可能还没创建 ControllerUI，会漏掉首包 layout / 私信；
+    // 加入后 0.5s / 1.6s 各补发一次布局（幂等），0.5s 时补发一次操作提示。
+    const stillHere = () => ppHost === pp && pp.getPlayers().some((p) => p.id === pid && p.connected);
+    setTimeout(() => {
+      if (!stillHere()) return;
+      pp.setPlayerLayout(pid, BEATRIFT_PP_LAYOUT);
+      pp.sendPrivateMessage(pid, HINT_PRIVATE);
+    }, 500);
+    setTimeout(() => {
+      if (stillHere()) pp.setPlayerLayout(pid, BEATRIFT_PP_LAYOUT);
+    }, 1600);
+  }
+
+  function activatePlayer(pid, player, isReconnect) {
+    const pp = ppHost;
+    if (!pp) return;
+    activePlayerId = pid;
+    connected = true;
+    renderDevices();
+    if (els.start) els.start.disabled = false;
+    givePhoneSetup(pid);
+    const gameVisible = !document.querySelector('#screen-game')?.classList.contains('hidden');
+    if (gameVisible) {
+      // 已有对局/校准画面: 不打断；重连时手机 IMU 参考系可能重置，重新锚定光剑正面
+      if (isReconnect) onControlMsg({ t: P.RECALIB });
+      setStatus('PartyPad 已连接', true);
+      return;
+    }
+    setStatus('PartyPad 已连接，校准光剑中…', true);
+    startGame({ host: hostAdapter, roomCode: pp.roomCode, diff, song, calibrate: true });
+    showScreen('screen-game');
+  }
+
+  function handleActiveLost() {
+    if (!ppHost || isActiveConnected()) return;
+    connected = false;
+    if (els.start) els.start.disabled = true;
+    // 旧手柄掉线/换标签页重新加入: 若房间里有在线的新手柄, 自动把操控权交给它
+    const fallback = ppHost.getPlayers().find((p) => p.connected);
+    if (fallback) {
+      activatePlayer(fallback.id, fallback, true);
+      return;
+    }
+    renderDevices();
+    setStatus('PartyPad 手机已断开，等待重新扫码连接…', false);
+  }
+
+  function bindHostEvents(pp) {
+    pp.on('playerJoin', (pid, player) => {
+      if (pp !== ppHost) return;
+      if (!isActiveConnected()) {
+        activatePlayer(pid, player, false);
+      } else if (pid !== activePlayerId) {
+        // 单人光剑: 其他玩家只发布局与提示，不抢当前操控权
+        givePhoneSetup(pid);
+        renderDevices();
+      }
+    });
+    pp.on('playerReconnect', (pid, player) => {
+      if (pp !== ppHost) return;
+      if (!isActiveConnected() || pid === activePlayerId) {
+        activatePlayer(pid, player, true);
+      } else {
+        givePhoneSetup(pid);
+        renderDevices();
+      }
+    });
+    pp.on('playerLeave', (pid) => {
+      if (pp !== ppHost) return;
+      renderDevices();
+      if (pid === activePlayerId && !isActiveConnected()) handleActiveLost();
+    });
+    // 体感 IMU 帧: PartyPad q 是相对参考系的设备姿态四元数, 取手机顶边 (0,1,0) 旋转后的世界方向当作光剑方向
+    pp.on('motion', (pid, frame) => {
+      if (pp !== ppHost || pid !== activePlayerId || !frame?.q) return;
+      lastMotionTs = performance.now();
+      const dir = qRotate(qNormalize(frame.q), { x: 0, y: 1, z: 0 });
+      handleMotion({ dir, omega: Number(frame.omega) || 0, hit: Number(frame.hit) || 0 });
+    });
+    // 摇杆回退瞄准: 未开体感（或 500ms 内没有体感帧）时, 左下摇杆等价于屏幕上的鼠标/触控指针
+    pp.on('input', (pid, frame) => {
+      if (pp !== ppHost || pid !== activePlayerId || !frame) return;
+      if (performance.now() - lastMotionTs < 500) return;
+      const lx = Number(frame.lx) || 0;
+      const ly = Number(frame.ly) || 0;
+      if (Math.hypot(lx, ly) < 0.08) return;
+      const canvas = document.querySelector('#game-canvas');
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const clientX = rect.left + Math.max(0, Math.min(1, lx * 0.5 + 0.5)) * rect.width;
+      const clientY = rect.top + Math.max(0, Math.min(1, ly * 0.5 + 0.5)) * rect.height;
+      try {
+        canvas.dispatchEvent(new PointerEvent('pointermove', { clientX, clientY, bubbles: true, pointerType: 'touch' }));
+      } catch { /* noop */ }
+    });
+    pp.on('action', (pid, evt) => {
+      if (pp !== ppHost || pid !== activePlayerId) return;
+      const id = String(evt?.id || '');
+      if (id === 'beatrift_calib') onControlMsg({ t: P.RECALIB });
+      else if (id === 'beatrift_start') onControlMsg({ t: P.START, bpm: GAME.BPM });
+    });
+    // [BeatRift vendor patch] 手机顶部「校准正面」: PartyPad 重置了 IMU 参考系, 主机同步重锚
+    pp.on('calibrate', (pid) => {
+      if (pp !== ppHost || pid !== activePlayerId) return;
+      onControlMsg({ t: P.RECALIB });
+    });
+    pp.on('error', (e) => console.error('[pc] partypad error', e));
+  }
+
+  function disposeHost() {
+    if (ppHost) {
+      try { ppHost.destroy(); } catch { /* noop */ }
+    }
+    ppHost = null;
+    connected = false;
+    activePlayerId = null;
+    lastMotionTs = 0;
+    if (els.start) els.start.disabled = true;
+  }
+
+  async function makeHost() {
+    const epoch = ++hostEpoch;
+    disposeHost();
+    roomCode = '';
+    refreshCodeUI();
+    renderDevices();
+    setStatus('正在创建 PartyPad 房间（PeerJS 信令）…');
+    const pp = new PartyHost({ defaultLayout: BEATRIFT_PP_LAYOUT });
+    bindHostEvents(pp);
+    try {
+      await pp.start();
+    } catch (e) {
+      if (epoch === hostEpoch) {
+        console.error(e);
+        try { pp.destroy(); } catch { /* noop */ }
+        setStatus('信令服务器连不上，点「换一个」重试，或直接「单机鼠标/触控畅玩」', false);
+      } else {
+        try { pp.destroy(); } catch { /* noop */ }
+      }
+      return;
+    }
+    if (epoch !== hostEpoch) {
+      try { pp.destroy(); } catch { /* noop */ }
+      return;
+    }
+    ppHost = pp;
+    roomCode = pp.roomCode;
+    refreshCodeUI();
+    renderDevices();
+    setStatus('房间已就绪 · 手机用 PartyPad 扫码或输入 6 位房间码加入', true);
   }
 
   function onStart() {
-    if (!connected || !host) return;
-    host.sendControl({ t: P.START, bpm: GAME.BPM });
-    startGame({ host, roomCode, diff, song, keepCalib: true });
+    if (!connected || !ppHost) return;
+    startGame({ host: hostAdapter, roomCode: ppHost.roomCode, diff, song, keepCalib: true });
     showScreen('screen-game');
   }
 
   function onSolo() {
     // 单机也走「校准/开始」覆盖层: 可选难度、可切无敌练习, 准备好再点开始
-    startGame({ host, roomCode, diff, song, solo: true, calibrate: true, keepCalib: false });
+    startGame({ host: null, roomCode: '', diff, song, solo: true, calibrate: true, keepCalib: false });
     showScreen('screen-game');
   }
+
+  // 心跳看门狗: 手机关标签页/断网时 WebRTC close 可能很慢甚至不触发（PartyHost 依赖 conn close）。
+  // PartyPad 手机端每 1.5s 发 PING（以及 60Hz input/motion），8s 没任何消息就判定掉线并让出操控权。
+  const STALE_MS = 8000;
+  const livenessTimer = setInterval(() => {
+    if (!ppHost) return;
+    const now = Date.now();
+    let activeLost = false;
+    for (const p of ppHost.getPlayers()) {
+      if (p.connected && now - (p.lastSeen || 0) > STALE_MS) {
+        p.connected = false;
+        if (p.id === activePlayerId) activeLost = true;
+      }
+    }
+    if (activeLost) handleActiveLost();
+  }, 2000);
 
   showScreen('screen-pc');
   refreshCodeUI();
   makeHost();
+  if (import.meta.env.DEV) {
+    window.__beatriftPcDebug = { getHost: () => ppHost, getActive: () => activePlayerId };
+  }
 
   els.newcode?.addEventListener('click', () => {
-    roomCode = genRoomCode();
-    refreshCodeUI();
     makeHost();
   }, sig);
   els.start?.addEventListener('click', onStart, sig);
@@ -151,9 +338,9 @@ export function initPc() {
   $('#pc-back')?.addEventListener('click', () => navigate('/'), sig);
 
   return () => {
+    hostEpoch += 1;
     ac.abort();
-    cleanupAnnounce?.();
-    if (host) { try { host.close(); } catch { /* noop */ } }
-    discovery.close();
+    clearInterval(livenessTimer);
+    disposeHost();
   };
 }

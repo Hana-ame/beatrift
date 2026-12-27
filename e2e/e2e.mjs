@@ -1,78 +1,57 @@
 import { chromium } from 'playwright';
 
 const BASE = process.env.E2E_BASE || 'http://localhost:5173/';
+const PARTYPAD_BASE = process.env.PARTYPAD_BASE || 'https://hana-ame.github.io/partypad/';
 const results = [];
 const ok = (label, cond, detail = '') => {
   results.push({ label, cond });
   console.log(`  [${cond ? 'PASS' : 'FAIL'}] ${label}${detail ? ' — ' + detail : ''}`);
 };
-const okSoft = (label, cond, detail = '') => {
-  results.push({ label, cond, soft: true });
-  console.log(`  [${cond ? 'PASS' : 'SKIP'}] ${label}${detail ? ' — ' + detail : ''}`);
-};
 
 const browser = await chromium.launch();
-const ctxPc = await browser.newContext();
-const ctxMobile = await browser.newContext();
+const ctxPc = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+const ctxMobile = await browser.newContext({
+  viewport: { width: 844, height: 390 },
+  isMobile: true,
+  hasTouch: true,
+});
 const pc = await ctxPc.newPage();
 const mob = await ctxMobile.newPage();
 const errs = [];
 const watch = (p, tag) => {
   p.on('pageerror', (e) => errs.push(`${tag}: ${e.message}`));
-  p.on('console', (m) => {
-    if (m.type() === 'error') errs.push(`${tag} [error]: ${m.text()}`);
-  });
 };
 watch(pc, 'PC');
-watch(mob, 'MOBILE');
+watch(mob, 'PARTYPAD');
 
 try {
-  let code = '';
-  for (let a = 0; a < 3; a++) {
-    await pc.goto(BASE + '#/pc');
-    await pc.waitForSelector('#pc-roomcode', { state: 'visible' });
-    await pc.waitForFunction(() => document.querySelector('#pc-roomcode').textContent !== '------', null, { timeout: 15000 });
-    code = await pc.textContent('#pc-roomcode');
-    await pc.waitForFunction(() => ['已广播', '等待手机', '已连接'].some((s) => document.querySelector('#pc-status').textContent.includes(s)), null, { timeout: 20000 }).catch(() => {});
-    const status = await pc.textContent('#pc-status');
-    if (['已广播', '等待手机', '已连接'].some((s) => status.includes(s))) break;
-  }
-  ok('PC 生成房间码', /^[A-Z0-9]{5}$/.test(code), code);
-  const pcStatus = await pc.textContent('#pc-status');
-  okSoft('PC MQTT 广播', ['已广播', '等待手机', '已连接'].some((s) => pcStatus.includes(s)), pcStatus);
+  await pc.goto(BASE + '#/pc');
+  await pc.waitForSelector('#pc-roomcode', { state: 'visible' });
+  await pc.waitForFunction(() => /^[A-Z0-9]{6}$/.test(document.querySelector('#pc-roomcode').textContent), null, { timeout: 25000 });
+  const code = (await pc.textContent('#pc-roomcode')).trim();
+  ok('PC 生成 PartyPad 6 位房间码', /^[A-Z0-9]{6}$/.test(code), code);
+  await pc.waitForFunction(() => document.querySelector('#pc-status').textContent.includes('已就绪'), null, { timeout: 5000 });
+  ok('PC 房间已就绪', true, await pc.textContent('#pc-status'));
 
-  await mob.goto(BASE + '#/mobile?sim=1');
-  await mob.waitForSelector('#screen-mobile', { state: 'visible' });
-  ok('Mobile 屏幕', true);
+  await mob.goto(`${PARTYPAD_BASE}#/pad?room=${code}`);
+  await pc.waitForSelector('#calib-overlay:not(.hidden)', { state: 'visible', timeout: 30000 });
+  ok('手机 PartyPad 扫码加入后 PC 自动进入校准界面', true);
 
-  const listItem = mob.locator('.device-item', { hasText: code }).first();
-  const waitList = async (ms) => listItem.waitFor({ state: 'visible', timeout: ms }).then(() => true).catch(() => false);
-  let sawList = await waitList(10000);
-  for (let a = 0; !sawList && a < 2; a++) {
-    await mob.reload();
-    await mob.waitForSelector('#screen-mobile', { state: 'visible' });
-    sawList = await waitList(10000);
-  }
-  okSoft('Mobile 在列表中看到 PC (MQTT)', sawList, `房间 ${code}`);
+  await mob.waitForSelector('#view-pad.active', { state: 'visible', timeout: 20000 });
+  await mob.waitForFunction(() => [...document.querySelectorAll('#pad-stage .ctrl-btn')].some((b) => b.textContent.includes('开始 / 重开')), null, { timeout: 10000 });
+  const btns = await mob.$$eval('#pad-stage .ctrl-btn', (els) => els.map((b) => b.textContent.trim()));
+  ok('PartyPad 收到 BeatRift 专用布局', btns.includes('设为正面') && btns.join().includes('开始 / 重开'), btns.join(' | '));
 
-await mob.fill('#mobile-code', code);
-  await mob.click('#mobile-join');
-  await mob.waitForSelector('#screen-remote', { state: 'visible', timeout: 20000 });
-  await mob.waitForFunction(() => document.querySelector('#remote-status').textContent.includes('校准'), null, { timeout: 20000 });
-  ok('Mobile 进入遥控界面', true);
+  await mob.click('#pad-imu-toggle');
+  await pc.waitForFunction(() => !!window.__beatriftDebug?.getGame()?.swordVisible, null, { timeout: 15000 });
+  ok('PartyPad IMU 帧到达 PC（光剑可见）', true);
+  await pc.waitForTimeout(800);
 
-  // PC 端校准界面(光剑跟随, 无音符): 等校准开始出现并点击开始
-  await pc.waitForSelector('#calib-overlay:not(.hidden)', { state: 'visible', timeout: 20000 });
-  ok('PC 进入光剑校准界面', true);
-  await pc.waitForFunction(() => !!window.__beatriftDebug?.getGame()?.swordVisible, null, { timeout: 20000 });
-  ok('网络 motion 流到达 PC(光剑可见)', true);
+  await mob.locator('#pad-stage .ctrl-btn', { hasText: '开始 / 重开' }).click();
+  await pc.waitForSelector('#hud:not(.hidden)', { state: 'visible', timeout: 8000 });
+  ok('手机「开始 / 重开」action 启动游戏', true);
+
   await pc.waitForTimeout(1500);
-
-  await pc.click('#calib-start', { force: true });
-  await pc.waitForSelector('#hud:not(.hidden)', { state: 'visible', timeout: 5000 });
-  ok('PC 进入游戏画面', true);
-
-  await pc.waitForTimeout(2500);
   const scoreBefore = await pc.textContent('#score');
   const injected = await pc.evaluate(async () => {
     const d = window.__beatriftDebug;
@@ -102,13 +81,13 @@ await mob.fill('#mobile-code', code);
   });
   await pc.waitForTimeout(800);
   const scoreAfter = await pc.textContent('#score');
-  ok('PC 计分增长(注入命中)', Number(scoreAfter) > Number(scoreBefore), `注入 ${injected} 次挥击, ${scoreBefore} -> ${scoreAfter}`);
+  ok('PC 计分增长（注入命中）', Number(scoreAfter) > Number(scoreBefore), `注入 ${injected} 次, ${scoreBefore} -> ${scoreAfter}`);
 
   const lives = await pc.textContent('#lives');
   ok('PC 生命显示', lives.length > 0, lives);
 
-  const ping = await mob.textContent('#remote-ping');
-  ok('Mobile 收到 ping 延迟', /\d+\s*ms/.test(ping), ping);
+  const ping = await mob.textContent('#pad-ping');
+  ok('PartyPad 收到主机 PONG（ping 有读数）', /\d+\s*ms/.test(ping), ping);
 } catch (e) {
   ok('EXCEPTION', false, e.message);
 }
@@ -118,9 +97,6 @@ if (errs.length === 0) console.log('  (none)');
 else errs.forEach((e) => console.log('  ' + e));
 
 const passed = results.filter((r) => r.cond).length;
-const hard = results.filter((r) => !r.soft).length;
-const skipped = results.filter((r) => r.soft && !r.cond).length;
-console.log(`\nPass ${passed}/${results.length} (hard ${passed - results.filter((r) => r.soft && r.cond).length}/${hard}${skipped ? `, MQTT 软检查跳过 ${skipped}` : ''})`);
+console.log(`\nPass ${passed}/${results.length}`);
 await browser.close();
-const hardPass = results.filter((r) => !r.soft).every((r) => r.cond);
-process.exit(hardPass ? 0 : 1);
+process.exit(results.every((r) => r.cond) ? 0 : 1);

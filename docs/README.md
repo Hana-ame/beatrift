@@ -1,3 +1,5 @@
+> ⚠️ **历史文档（已过时）**：2026-12-27 起主游戏的手机手柄已切换为 **PartyPad 手机应用**（PC 端内联 PartyPad Host SDK，房间 ID `partypad-<6位码>`，二维码指向 https://hana-ame.github.io/partypad/#/pad?room=<code>），旧版自带手机页、MQTT 房间发现与 `src/motion/*` 已删除。下文关于 MQTT / `#/mobile` / `beatrift-<5位码>` / 自带手机传感器的描述仅作历史存档。现行说明见根目录 README.md 与 src/partypad/README.md。
+
 # BeatRift — 手机体感节奏击打游戏
 
 双设备 WebRTC 体感节奏游戏。PC 负责显示与判定(three.js 渲染), 手机通过陀螺仪作为体感控制器, 同网络下低延迟互联。纯前端、无自建后端。

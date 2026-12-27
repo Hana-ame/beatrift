@@ -1,3 +1,5 @@
+> ⚠️ **历史文档（已过时）**：2026-12-27 起主游戏的手机手柄已切换为 **PartyPad 手机应用**（PC 端内联 PartyPad Host SDK，房间 ID `partypad-<6位码>`，二维码指向 https://hana-ame.github.io/partypad/#/pad?room=<code>），旧版自带手机页、MQTT 房间发现与 `src/motion/*` 已删除。下文关于 MQTT / `#/mobile` / `beatrift-<5位码>` / 自带手机传感器的描述仅作历史存档。现行说明见根目录 README.md 与 src/partypad/README.md。
+
 # BeatRift 通信协议
 
 WebRTC 单一 DataChannel(`reliable:false` → `ordered:false`)同时承载控制消息与体感帧。

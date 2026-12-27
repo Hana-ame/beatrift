@@ -66,6 +66,7 @@ function obfuscateApp() {
         p.startsWith(proj) &&
         !p.includes('node_modules') &&
         !/\b(?:test|ahrs|sword)\//.test(p) &&
+        !/[\\/]partypad[\\/]/.test(p) &&   // PartyPad Host SDK 是 vendor 内联副本, 不混淆
         !p.startsWith('\0');
       for (const [name, chunk] of Object.entries(bundle)) {
         if (chunk.type !== 'chunk') continue;
