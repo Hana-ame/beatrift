@@ -190,6 +190,13 @@ html, body {
   background: rgba(255, 45, 120, 0.14);
   box-shadow: 0 0 10px rgba(255, 45, 120, 0.35);
 }
+.pad-mode-btn { margin-top: 0; }
+.pad-mode-btn.active {
+  border-color: var(--accent-2);
+  color: var(--accent-2);
+  background: rgba(77, 227, 255, 0.12);
+  box-shadow: 0 0 10px rgba(77, 227, 255, 0.3);
+}
 .calib-song { margin: 4px 0 8px; font-weight: 700; color: var(--accent-3); }
 
 .flip-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 8px 0; }

@@ -1,7 +1,21 @@
-// 房间码：主游戏 PC 端已改用 PartyPad 6 位房间码（src/partypad/core/constants.js）；
-// 这里的 5 位码仅保留给 /test/ /ahrs/ /sword/ 子调试页使用。
+export const MQTT = {
+  URL: 'wss://broker.hivemq.com:8884/mqtt',
+  ROOM_TOPIC: 'beatrift/rooms',
+};
+
+export const PEER_PREFIX = 'beatrift';
+
+// 房间码：经典手机手柄与 /test/ /ahrs/ /sword/ 子调试页共用 5 位码；
+// PartyPad 主房间使用 6 位码（见 src/partypad/core/constants.js）。
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const ROOM_CODE_LEN = 5;
+
+export const SENSOR = {
+  HZ: 60,
+  SWING_PEAK: 3.2,
+  SWING_MIN: 1.2,
+  SWING_COOLDOWN_MS: 150,
+};
 
 export const SWORD = {
   PIVOT: { x: 0, y: 0.5, z: 1.4 },

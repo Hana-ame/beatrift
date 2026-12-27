@@ -76,6 +76,7 @@ export function handleControl(msg) {
         song: ctx.song,
         invincible: ctx.invincible,
         keepCalib: true,
+        pad: ctx.pad,
       });
     }
   }
@@ -110,6 +111,7 @@ export async function startGame({
   song = 'pulse',
   invincible = GAME.INVINCIBLE,
   solo = false,
+  pad = 'partypad',
 }) {
   cleanup();
   const ac = new AbortController();
@@ -127,6 +129,7 @@ export async function startGame({
     song: selected.id,
     invincible: isInvincible,
     solo,
+    pad,
     ac,
     lastRemoteMotionTs: 0,
   };
@@ -160,8 +163,11 @@ export async function startGame({
   if (solo) {
     if (calibHintEl) calibHintEl.textContent = '单机模式: 移动鼠标/拖动手指瞄准音符即可, 无需校准; 选好难度与模式后点击开始。';
     if (calibTitleEl) calibTitleEl.textContent = '准备开始';
+  } else if (pad === 'classic') {
+    if (calibHintEl) calibHintEl.textContent = '经典手机手柄已连接: 像握光剑般手持手机, 手机顶边指向屏幕; 光剑应指向屏幕内部 (或直接移动鼠标体验)。';
+    if (calibTitleEl) calibTitleEl.textContent = '校准光剑';
   } else {
-    if (calibHintEl) calibHintEl.textContent = 'PartyPad 已连接: 点手机顶部「体感: 关」→「体感: 开」并允许动作权限; 握持手机让顶边指向屏幕, 再点「设为正面」(不开体感也可用手机左下摇杆瞄准)。';
+    if (calibHintEl) calibHintEl.textContent = 'PartyPad 已连接: 点手机顶部「体感: 关」→「体感: 开」并允许动作权限; 握持手机让顶边指向屏幕, 点手机顶部「校准正面」或手机右侧「设为正面」(不开体感也可用手机左下摇杆瞄准)。';
     if (calibTitleEl) calibTitleEl.textContent = '校准光剑';
   }
   const hudSongEl = document.querySelector('#hud-song');
@@ -307,6 +313,7 @@ export async function startGame({
       song: selected.id,
       invincible: isInvincible,
       solo,
+      pad,
       keepCalib: true,
     });
   ctx.onEndReplay = onEndReplay;

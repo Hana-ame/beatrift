@@ -1,7 +1,7 @@
 import './style.css';
 import { bindRoleButtons, parseRoute, showScreen } from './ui/screens.js';
 import { VERSION_STR } from './version.js';
-import { buildPartyPadJoinUrl } from './partypad/beatriftLayout.js';
+import { PARTYPAD_JOIN_BASE } from './partypad/beatriftLayout.js';
 
 document.title = `BeatRift · 体感节奏击打 ${VERSION_STR}`;
 const vBadge = document.getElementById('version-badge');
@@ -16,6 +16,13 @@ async function startPc() {
   current.cleanup = initPc();
 }
 
+async function startMobile() {
+  const { initMobile } = await import('./ui/mobile.js');
+  stopFlow();
+  current.role = 'mobile';
+  current.cleanup = initMobile(parseRoute().params);
+}
+
 function stopFlow() {
   if (current.cleanup) {
     try { current.cleanup(); } catch (e) { console.error(e); }
@@ -23,20 +30,18 @@ function stopFlow() {
   current.cleanup = null;
 }
 
-bindRoleButtons();
+bindRoleButtons({
+  // PartyPad 手机手柄：跳转到 PartyPad 应用（首页按钮）；扫码/房间码由 PC 二维码带入
+  onMobile: () => { window.location.assign(PARTYPAD_JOIN_BASE); },
+});
 window.addEventListener('hashchange', route);
 route();
 
 function route() {
-  const { path, params } = parseRoute();
+  const { path } = parseRoute();
   if (path === 'pc') startPc();
-  else if (path === 'mobile') {
-    // 旧版手机控制器页面已退役：手机手柄统一改用 PartyPad 应用（保留 ?room= 房间码直达）
-    stopFlow();
-    current.role = null;
-    const room = params.get('room');
-    window.location.replace(buildPartyPadJoinUrl(room || ''));
-  } else {
+  else if (path === 'mobile') startMobile();
+  else {
     stopFlow();
     current.role = null;
     showScreen('screen-role');

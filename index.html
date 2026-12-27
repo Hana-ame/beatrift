@@ -19,6 +19,7 @@
           <div class="role-btns">
             <button id="btn-pc" class="btn btn-big btn-accent">我是 PC 显示器</button>
             <button id="btn-mobile" class="btn btn-big">我是手机手柄 (PartyPad)</button>
+            <button id="btn-mobile-classic" class="btn btn-big">我是经典手机手柄 (原版内置页)</button>
           </div>
           <a href="https://chatto.moonchan.xyz" target="_blank" rel="noopener" class="btn join-link">加群 · 反馈</a>
         </div>
@@ -28,13 +29,20 @@
       <section id="screen-pc" class="screen hidden">
         <div class="pc-room">
           <h2 class="section-title">PC 房间</h2>
+          <div class="song-row">
+            <div class="devices-title">控制手柄</div>
+            <div class="song-btns">
+              <button id="pad-mode-partypad" class="btn btn-small pad-mode-btn active" data-pad="partypad">PartyPad 手机手柄</button>
+              <button id="pad-mode-classic" class="btn btn-small pad-mode-btn" data-pad="classic">经典手机手柄 (原版内置页)</button>
+            </div>
+          </div>
           <div id="pc-status" class="status">生成房间中…</div>
           <div class="room-code-wrap">
             <div id="pc-roomcode" class="room-code">------</div>
             <button id="pc-newcode" class="btn btn-small">换一个</button>
           </div>
           <canvas id="pc-qr" width="256" height="256"></canvas>
-          <p class="hint">手机用 PartyPad 扫码或输入 6 位房间码加入; 连接后打开「体感」并让手机顶边指向屏幕, 点「校准正面」或「设为正面」完成校准 (不开体感也可拖左下摇杆瞄准)</p>
+          <p id="pc-room-hint" class="hint">手机用 PartyPad 扫码或输入 6 位房间码加入; 连接后打开「体感」并让手机顶边指向屏幕, 点「校准正面」或「设为正面」完成校准 (不开体感也可拖左下摇杆瞄准)</p>
           <div class="song-row">
             <div class="devices-title">选歌</div>
             <div class="song-btns">
@@ -58,6 +66,49 @@
           <button id="pc-start" class="btn btn-big btn-accent" disabled>开始游戏</button>
           <button id="pc-solo" class="btn btn-small btn-solo">单机鼠标/触控畅玩 (免手机)</button>
           <button id="pc-back" class="btn btn-small btn-ghost">返回</button>
+        </div>
+      </section>
+
+      <!-- ============ Mobile: 发现 + 连接 (经典内置手机手柄) ============ -->
+      <section id="screen-mobile" class="screen hidden">
+        <div class="mobile-connect">
+          <h2 class="section-title">找到 PC</h2>
+          <div id="mobile-list" class="device-list"></div>
+          <div class="or-row">或</div>
+          <div class="manual-join">
+            <input id="mobile-code" class="code-input" placeholder="输入房间码" maxlength="6" autocomplete="off" inputmode="text" />
+            <button id="mobile-join" class="btn">连接</button>
+          </div>
+          <button id="mobile-back" class="btn btn-small btn-ghost">返回</button>
+        </div>
+      </section>
+
+      <!-- ============ Mobile: 遥控界面 (经典内置手机手柄) ============ -->
+      <section id="screen-remote" class="screen hidden">
+        <div class="remote-hud">
+          <h2 class="logo remote-logo">BEAT<span>RIFT</span></h2>
+          <div id="remote-status" class="remote-status">已连接</div>
+          <div id="remote-ping" class="remote-ping">-- ms</div>
+          <div class="remote-stats">
+            <div class="remote-stat-box">
+              <span class="remote-stat-label">得分</span>
+              <b id="remote-score">0</b>
+            </div>
+            <div class="remote-stat-box">
+              <span class="remote-stat-label">连击</span>
+              <b id="remote-combo">0</b>
+            </div>
+            <div class="remote-stat-box">
+              <span class="remote-stat-label">护盾</span>
+              <b id="remote-lives">♥♥♥♥</b>
+            </div>
+          </div>
+          <p class="hint">像握光剑般手持手机，顶边对准屏幕中心即可点击「设为正面」</p>
+          <div class="calib-bar">
+            <button id="remote-recalib" class="btn btn-accent">设为正面 (校准)</button>
+            <button id="remote-start" class="btn">开始 / 重开</button>
+            <button id="remote-vibrate" class="btn btn-small">震动测试</button>
+          </div>
         </div>
       </section>
 

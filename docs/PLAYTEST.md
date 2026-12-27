@@ -76,4 +76,11 @@
 - 不开体感：拖手机左下摇杆 = 屏幕坐标瞄准（500ms 内没有体感帧时生效）；手机顶部「校准正面」会同步让 PC 重新锚定（vendored PartyHost 的 calibrate 事件）。
 - 反馈：命中/开始/结束震动；曲目结束手机收到结算卡片（得分 / 命中率 / 最高连击）；手机「开始 / 重开」可开局/重开。
 - 断线：关手机页面后约 8~10s（心跳看门狗 8s 超时）PC 显示「手机已断开，等待重新扫码连接…」；重新扫码（新标签页）或同一标签页刷新可自动重新接管。
-- 已验证要点（Edge + CDP 9413，全程静音）：线上 PartyPad 页面 200 且自动连接、布局/提示到达、体感帧（含模拟 deviceorientation）→ 光剑方向变化、摇杆回退瞄准、设为正面/开始按钮、对局运行与结算私信、单机回归；`/#/mobile` 跳转到 PartyPad 并保留房间码。
+- 已验证要点（Edge + CDP 9413，全程静音）：线上 PartyPad 页面 200 且自动连接、布局/提示到达、体感帧（含模拟 deviceorientation）→ 光剑方向变化、摇杆回退瞄准、设为正面/开始按钮、对局运行与结算私信、单机回归；`/#/mobile` 当时跳转到 PartyPad 并保留房间码。
+
+## 2026-12-27 双手机手柄可选联调（已通过）
+
+- PC 房间页新增「控制手柄」：`PartyPad 手机手柄`（默认，6 位房间码 + PartiPad 二维码）/ `经典手机手柄 (原版内置页)`（5 位房间码 + BeatRift `#/mobile` 二维码）；选择写入 localStorage `beatrift_pad_mode`。
+- 经典手柄：保留原版 `#/mobile` 页（`src/ui/mobile.js`、`src/motion/*`、`src/net/{discovery,connection,joinUrl}.js`、`constants.js` 的 MQTT/PEER_PREFIX/SENSOR）。测试 `http://127.0.0.1:5189/#/mobile?room=<5位码>&sim=1`（Edge/CDP 9413 静音）：输入框预填房间码 → 点连接 → 手机端显示「已连接 · 请在 PC 上校准光剑」→ PC 自动进入校准页且提示为「经典手机手柄已连接…」→ 模拟传感器方向实时驱动光剑（60 帧/s）→ 手机「开始 / 重开」进入 HUD → 结算时手机显示「🎉 曲目完成 (C) · 得分 0」、PC 显示结算页 → 0 页面错误。
+- 切回 PartyPad：经典 host 销毁（PeerJS/MQTT 广播清理）→ 新 6 位码房间就绪 → 线上 PartiPad 页面连接成功、布局 `["设为正面","开始 / 重开"]` 正常到达。
+- 首页保留两个入口：`我是手机手柄 (PartyPad)` 跳 PartiPad 应用；`我是经典手机手柄 (原版内置页)` 进入 `#/mobile`。
